@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>개인 맞춤형 오답 노트 & AI 개념 퀴즈 서비스</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --primary-color: #4f46e5;
+            --success-color: #16a34a;
+            --danger-color: #dc2626;
+            --bg-color: #f8fafc;
+            --card-bg: #ffffff;
+            --text-main: #1e293b;
+            --text-muted: #64748b;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Pretendard', -apple-system, sans-serif; }
+        body { background-color: var(--bg-color); color: var(--text-main); padding: 20px; }
+        .container { max-width: 1200px; margin: 0 auto; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+        
+        header { grid-column: span 2; background: var(--card-bg); padding: 20px; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); margin-bottom: 10px; }
+        h1 { font-size: 24px; color: var(--primary-color); margin-bottom: 5px; }
+        
+        .card { background: var(--card-bg); padding: 24px; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); margin-bottom: 20px; }
+        .card-title { font-size: 18px; font-weight: bold; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center; }
+        
+        /* 폼 스타일 */
+        .form-group { margin-bottom: 16px; }
+        label { display: block; font-size: 14px; font-weight: 600; margin-bottom: 6px; }
+        input[type="text"], textarea, select { width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px; }
+        textarea { height: 100px; resize: none; }
+        
+        /* 별점 스타일 */
+        .star-rating { display: flex; gap: 8px; font-size: 24px; cursor: pointer; color: #cbd5e1; }
+        .star-rating .star.active { color: #f59e0b; }
+
+        button { background: var(--primary-color); color: white; border: none; padding: 12px 20px; border-radius: 6px; font-weight: bold; cursor: pointer; width: 100%; font-size: 14px; transition: background 0.2s; }
+        button:hover { background: #4338ca; }
+        
+        /* 오답 리스트 스타일 */
+        .note-list { max-height: 400px; overflow-y: auto; }
+        .note-item { padding: 16px; border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 12px; position: relative; }
+        .note-header { display: flex; justify-content: space-between; margin-bottom: 8px; }
+        .tag { background: #e0e7ff; color: #4338ca; padding: 2px 8px; border-radius: 4px; font-size: 12px; font-weight: bold; }
+        .status-badge { font-size: 12px; padding: 2px 8px; border-radius: 4px; font-weight: bold; }
+        .status-badge.todo { background: #fee2e2; color: #991b1b; }
+        .status-badge.done { background: #dcfce7; color: #166534; }
+        .note-body { font-size: 14px; margin-bottom: 12px; white-space: pre-wrap; }
+        .note-footer { display: flex; justify-content: space-between; align-items: center; }
+        .quiz-btn { background: #0f172a; width: auto; padding: 6px 12px; font-size: 12px; }
+        .quiz-btn:hover { background: #1e293b; }
+
+        /* 퀴즈 영역 스타일 */
+        .quiz-container { display: none; }
+        .quiz-option { display: flex; align-items: center; padding: 12px; border: 1px solid #cbd5e1; border-radius: 6px; margin-bottom: 10px; cursor: pointer; }
+        .quiz-option:hover { background: #f1f5f9; }
+        .quiz-option input { margin-right: 10px; }
+        .result-box { margin-top: 16px; padding: 16px; border-radius: 6px; display: none; font-size: 14px; line-height: 1.6; }
+        .result-box.success { background: #dcfce7; color: #15803d; border: 1px solid #bbf7d0; }
+        .result-box.danger { background: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; }
+
+        /* 대시보드 차트 정렬 */
+        .charts-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        canvas { max-width: 100%; height: 200px !important; }
+
+        /* 애니메이션 효과 */
+        @keyframes celebrate {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+            100% { transform: scale(1); }
+        }
+        .animate-celebrate { animation: celebrate 0.5s ease-in-out; }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>개인 맞춤형 오답 노트 및 AI 개념 퀴즈 서비스</h1>
+        <p style="color: var(--text-muted); font-size: 14px;">틀린 개념을 등록하고 AI가 추출한 유사 변형 문제로 완벽하게 복습하세요.</p>
+    </header>
+
+    <div class="container">
+        <div>
+            <div class="card">
+                <div class="card-title">오답 및 학습 개념 등록</div>
+                <form id="noteForm">
+                    <div class="form-group">
+                        <label>과목명 (태그)</label>
+                        <input type="text" id="subjectInput" placeholder="예: 수학, 과학, 영어" required>
+                    </div>
+                    <div class="form-group">
+                        <label>틀린 문제 내용 또는 핵심 개념</label>
+                        <textarea id="conceptInput" placeholder="틀린 문제의 지문이나 핵심 개념을 입력하세요." required></textarea>
+                    </div>
+                    <div class="form-group">
+                        <label>중요도 / 난이도</label>
+                        <div class="star-rating" id="starRating">
+                            <span class="star" data-value="하">★</span>
+                            <span class="star" data-value="중">★</span>
+                            <span class="star" data-value="상">★</span>
+                        </div>
+                        <input type="hidden" id="difficultyInput" value="하">
+                    </div>
+                    <button type="submit">오답 노트에 저장하기</button>
+                </form>
+            </div>
+
+            <div class="card">
+                <div class="card-title">나의 오답 노트 목록</div>
+                <div class="note-list" id="noteList">
+                    </div>
+            </div>
+        </div>
+
+        <div>
+            <div class="card" id="quizCard">
+                <div class="card-title">AI 복습 퀴즈 플레이어</div>
+                <div id="quizPlaceholder" style="color: var(--text-muted); text-align: center; padding: 40px 0;">
+                    왼쪽 오답 목록에서 [AI 퀴즈 풀기] 버튼을 누르면 유사 변형 문제가 출제됩니다.
+                </div>
+                <div class="quiz-container" id="quizContainer">
+                    <p id="quizQuestion" style="font-weight: bold; margin-bottom: 16px; font-size: 15px;"></p>
+                    <div id="quizOptions"></div>
+                    <button id="submitAnswerBtn" style="margin-top: 10px;">정답 제출하기</button>
+                    <div class="result-box" id="resultBox"></div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-title">학습 통계 대시보드</div>
+                <div class="charts-grid">
+                    <div>
+                        <p style="font-size: 12px; text-align: center; margin-bottom: 5px; font-weight: bold;">과목별 오답 비율</p>
+                        <canvas id="pieChart"></canvas>
+                    </div>
+                    <div>
+                        <p style="font-size: 12px; text-align: center; margin-bottom: 5px; font-weight: bold;">이번 주 복습 완료 수</p>
+                        <canvas id="barChart"></canvas>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 초기 로컬 스토리지 데이터 설정 (테스트용 초기 데이터 포함)
+        let notes = JSON.parse(localStorage.getItem('wrongNotes')) || [
+            { id: 1, subject: '수학', concept: '피타고라스 정리에서 빗변의 길이를 구할 때 제곱근 계산 실수', difficulty: '중', date: '2026-06-15', status: '미완료', reviewCount: 0 },
+            { id: 2, subject: '과학', concept: '물질의 상태 변화 중 기화와 액화의 열에너지 흡수/방출 구분 혼동', difficulty: '상', date: '2026-06-18', status: '완료', reviewCount: 1 }
+        ];
+
+        let currentActiveQuiz = null;
+        let pieChartInstance = null;
+        let barChartInstance = null;
+
+        // 중요도 별점 기능 구현
+        const stars = document.querySelectorAll('#starRating .star');
+        const difficultyInput = document.getElementById('difficultyInput');
+        stars.forEach((star, index) => {
+            star.addEventListener('click', () => {
+                stars.forEach((s, i) => i <= index ? s.classList.add('active') : s.classList.remove('active'));
+                difficultyInput.value = star.getAttribute('data-value');
+            });
+        });
+        // 기본값 '하' 세팅
+        stars[0].classList.add('active');
+
+        // 2.1. 데이터 저장 기능
+        document.getElementById('noteForm').addEventListener('submit', function(e) {
+            e.preventDefault();
+            const subject = document.getElementById('subjectInput').value.trim();
+            const concept = document.getElementById('conceptInput').value.trim();
+            const difficulty = difficultyInput.value;
+            const date = new Date().toISOString().split('T')[0];
+
+            const newNote = {
+                id: Date.now(),
+                subject,
+                concept,
+                difficulty,
+                date,
+                status: '미완료',
+                reviewCount: 0
+            };
+
+            notes.push(newNote);
+            saveData();
+            renderNotes();
+            updateCharts();
+            
+            // 폼 초기화
+            document.getElementById('noteForm').reset();
+            stars.forEach((s, i) => i === 0 ? s.classList.add('active') : s.classList.remove('active'));
+            difficultyInput.value = '하';
+            alert('오답 데이터가 데이터베이스에 성공적으로 저장되었습니다!');
+        });
+
+        function saveData() {
+            localStorage.setItem('wrongNotes', JSON.stringify(notes));
+        }
+
+        // 오답 목록 렌더링
+        function renderNotes() {
+            const noteList = document.getElementById('noteList');
+            noteList.innerHTML = '';
+
+            if(notes.length === 0) {
+                noteList.innerHTML = '<p style="color:var(--text-muted); text-align:center; padding: 20px;">등록된 오답이 없습니다.</p>';
+                return;
+            }
+
+            notes.forEach(note => {
+                const item = document.createElement('div');
+                item.className = 'note-item';
+                
+                const statusClass = note.status === '완료' ? 'done' : 'todo';
+                const starDisplay = note.difficulty === '상' ? '★★★' : note.difficulty === '중' ? '★★☆' : '★☆☆';
+
+                item.innerHTML = `
+                    <div class="note-header">
+                        <span class="tag">${note.subject}</span>
+                        <span class="status-badge ${statusClass}">${note.status} (복습: ${note.reviewCount}회)</span>
+                    </div>
+                    <div class="note-body">${note.concept}</div>
+                    <div class="note-footer">
+                        <span style="font-size:12px; color:var(--text-muted)">난이도: ${starDisplay} | ${note.date}</span>
+                        <button class="quiz-btn" onclick="generateAIQuiz(${note.id})">AI 퀴즈 풀기</button>
+                    </div>
+                `;
+                noteList.appendChild(item);
+            });
+        }
+
+        // 2.2. AI 기반 유사 퀴즈 생성 기능 (프롬프트 조립 및 가상 LLM API 가동)
+        function generateAIQuiz(noteId) {
+            const note = notes.find(n => n.id === noteId);
+            if (!note) return;
+
+            document.getElementById('quizPlaceholder').style.display = 'none';
+            const container = document.getElementById('quizContainer');
+            container.style.display = 'block';
+            container.classList.remove('animate-celebrate');
+            
+            document.getElementById('quizQuestion').innerText = "🤖 AI가 문제를 생성 중입니다...";
+            document.getElementById('quizOptions').innerHTML = "";
+            document.getElementById('resultBox').style.display = 'none';
+            document.getElementById('submitAnswerBtn').style.display = 'none';
+
+            // 프롬프트 조립 시뮬레이션 (PRD에 명시된 요구사항 반영)
+            const prompt = `다음 개념을 바탕으로 객관식 4지선다형 문제 1개와 정답, 해설을 JSON 형태로 만들어줘: [${note.concept}] (난이도: ${note.difficulty})`;
+            console.log("LLM API로 전송되는 프롬프트:", prompt);
+
+            // LLM API 응답 파싱 과정 시뮬레이션 (1초 지연 후 목업 데이터 생성)
+            setTimeout(() => {
+                // 실제 연동 시에는 여기서 fetch(API_URL)을 통해 아래와 같은 형식의 JSON을 받아옵니다.
+                const mockAIResponse = {
+                    question: `[개념 검증 퀴즈] 다음 중 "${note.subject}" 과목의 기틀이 되는 핵심 요소로서, 아래 등록된 개념과 가장 깊은 관련이 있는 올바른 설명이나 계산 결과는? \n\n➔ 기반 개념: ${note.concept}`,
+                    options: [
+                        "등록된 개념의 핵심 논리적 오류를 완벽히 바로잡은 명제이다.",
+                        "개념 원리를 잘못 해석하여 파생된 오답 기준 예시이다.",
+                        "해당 개념의 난이도(" + note.difficulty + ")에 맞춘 교과서 표준 응용 공식이다.",
+                        "위 개념과 관계없이 독립적으로 성립하는 일반 과학적 상식이다."
+                    ],
+                    answer: 1, // 1번 보기를 정답으로 가정
+                    explanation: `해당 오답 노트의 핵심인 [${note.concept}]을 극복하기 위해 설계된 변형 해설입니다. 원리를 다시 파악하면 1번 문항이 올바른 접근 방식임을 알 수 있습니다.`
+                };
+
+                renderQuiz(mockAIResponse, noteId);
+            }, 1000);
+        }
+
+        function renderQuiz(quizData, noteId) {
+            currentActiveQuiz = { ...quizData, noteId };
+            document.getElementById('quizQuestion').innerText = quizData.question;
+            
+            const optionsContainer = document.getElementById('quizOptions');
+            optionsContainer.innerHTML = '';
+
+            quizData.options.forEach((opt, idx) => {
+                const label = document.createElement('label');
+                label.className = 'quiz-option';
+                label.innerHTML = `
+                    <input type="radio" name="quizOpt" value="${idx + 1}">
+                    <span>${idx + 1}. ${opt}</span>
+                `;
+                optionsContainer.appendChild(label);
+            });
+
+            document.getElementById('submitAnswerBtn').style.display = 'block';
+        }
+
+        // 2.3. 퀴즈 채점 및 복습 완료 기능
+        document.getElementById('submitAnswerBtn').addEventListener('click', function() {
+            const selectedOpt = document.querySelector('input[name="quizOpt"]:checked');
+            if (!selectedOpt) {
+                alert('보기를 선택해 주세요!');
+                return;
+            }
+
+            const userAnswer = parseInt(selectedOpt.value);
+            const resultBox = document.getElementById('resultBox');
+            const quizCard = document.getElementById('quizCard');
+            resultBox.style.display = 'block';
+
+            const note = notes.find(n => n.id === currentActiveQuiz.noteId);
+
+            if (userAnswer === currentActiveQuiz.answer) {
+                // 정답일 때
+                resultBox.className = "result-box success";
+                resultBox.innerHTML = `<strong>🎉 정답입니다!</strong><br><br>${currentActiveQuiz.explanation}`;
+                quizCard.classList.add('animate-celebrate');
+
+                if (note) {
+                    note.reviewCount += 1;
+                    note.status = '완료'; // 복습 완료 상태 변경
+                }
+            } else {
+                // 오답일 때
+                resultBox.className = "result-box danger";
+                resultBox.innerHTML = `<strong>❌ 틀렸습니다. 다시 확인해보세요.</strong><br><br>${currentActiveQuiz.explanation}`;
+            }
+
+            saveData();
+            renderNotes();
+            updateCharts();
+        });
+
+        // 2.4. 학습 통계 대시보드 그래프 연동
+        function updateCharts() {
+            // 데이터 가공 (과목별 카운트)
+            const subjectCounts = {};
+            let completedCount = 0;
+
+            notes.forEach(n => {
+                subjectCounts[n.subject] = (subjectCounts[n.subject] || 0) + 1;
+                if(n.status === '완료') completedCount++;
+            });
+
+            const labels = Object.keys(subjectCounts);
+            const dataValues = Object.values(subjectCounts);
+
+            // 과목별 원형 그래프 (Pie Chart)
+            if (pieChartInstance) pieChartInstance.destroy();
+            const ctxPie = document.getElementById('pieChart').getContext('2d');
+            pieChartInstance = new Chart(ctxPie, {
+                type: 'pie',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        data: dataValues,
+                        backgroundColor: ['#4f46e5', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6']
+                    }]
+                },
+                options: { responsive: true, maintainAspectRatio: false }
+            });
+
+            // 주간 복습 완료 막대 그래프 (Bar Chart)
+            if (barChartInstance) barChartInstance.destroy();
+            const ctxBar = document.getElementById('barChart').getContext('2d');
+            barChartInstance = new Chart(ctxBar, {
+                type: 'bar',
+                data: {
+                    labels: ['복습 미완료', '복습 완료'],
+                    datasets: [{
+                        label: '오답 수',
+                        data: [notes.length - completedCount, completedCount],
+                        backgroundColor: ['#ef4444', '#22c55e']
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }
+                }
+            });
+        }
+
+        // 페이지 첫 로드 시 실행
+        renderNotes();
+        updateCharts();
+    </script>
+</body>
+</html>
